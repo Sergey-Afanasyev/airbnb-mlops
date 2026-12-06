@@ -1,0 +1,16 @@
+services:
+  train:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.train
+    env_file:
+      - .env
+    environment:
+      S3_BUCKET: mlops26-course-bucket
+      S3_KEY: prepared/listings.csv
+      MODEL_PATH: /models/model.pkl
+    volumes:
+      - model_data:/models
+
+volumes:
+  model_data:

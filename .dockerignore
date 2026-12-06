@@ -1,0 +1,23 @@
+# Git and IDE
+.git/
+.idea/
+.venv/
+
+# Secrets
+.env
+.env.*
+!.env.example
+secretkeys.py
+
+# Data and artifacts
+data/
+artifacts/
+notebooks/
+*.pkl
+
+# Python
+__pycache__/
+*.pyc
+
+# macOS
+.DS_Store
