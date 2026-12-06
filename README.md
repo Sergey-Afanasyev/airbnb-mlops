@@ -1,93 +1,105 @@
 # Airbnb London MLOps
 
-Проект по дисциплине ML/DLOps магистратуры "Аналитика больших данных" НИУ ВШЭ.
+Учебный проект по дисциплине **ML/DLOps** магистратуры «Аналитика больших данных» НИУ ВШЭ.
 
-## Задача
+Цель - построить воспроизводимый процесс прогнозирования **стоимости аренды жилья в Лондоне за ночь**: от загрузки данных из S3 и обучения модели до запуска HTTP API в Docker.
 
-Разработка воспроизводимого ML-пайплайна для прогнозирования стоимости аренды жилья в Лондоне.
+## Данные
 
-## Источник данных
-- S3 bucket: mlops26-course-bucket
-- S3 key: prepared/listings.csv
+Источник - подготовленный датасет Inside Airbnb London в Yandex Object Storage:
 
+- Bucket: `mlops26-course-bucket`
+- Key: `prepared/listings.csv`
+- Загрузка: `boto3` напрямую из S3, без ручного скачивания
 
+Исходный файл содержит 20 151 строку и 13 колонок. После удаления 960 полных дубликатов остаётся 19 191 строка. Данные разделяются по дате снимка, а не случайным образом:
 
-## Docker Batch
+| Выборка | Дата снимка | Строк после удаления дубликатов |
+|---|---|---:|
+| Train | 2026-03-21 | 5 724 |
+| Validation | 2026-06-19 | 6 846 |
+| Test | 2026-09-17 | 6 621 |
 
-Для запуска обучения необходимо создать `.env` по образцу `.env.example` и указать ключи доступа к S3.
+Целевая переменная - `price` (GBP за ночь). Используются 10 признаков: 7 числовых (`latitude`, `longitude`, `accommodates`, `bathrooms`, `bedrooms`, `beds`, `minimum_nights`) и 3 категориальных (`neighbourhood_cleansed`, `property_type`, `room_type`).
 
-```bash
-docker compose up --build train
+## Модель и результаты
+
+Модель - `RandomForestRegressor` внутри `sklearn.Pipeline`. Предобработка включает заполнение пропусков и кодирование категориальных признаков через `ColumnTransformer` и `OneHotEncoder`.
+
+Сначала модель обучается на мартовском снимке и проверяется на июньском. Затем финальный Pipeline обучается на марте и июне и оценивается на сентябрьском тестовом снимке.
+
+| Метрика | Validation | Test |
+|---|---:|---:|
+| MAE, GBP | 93.20 | 82.92 |
+| RMSE, GBP | 341.86 | 322.74 |
+| R² | 0.433 | 0.525 |
+
+Обученный Pipeline сохраняется через `pickle` в `model.pkl` и загружается для предсказаний без повторного обучения.
+
+## Структура проекта
+
+```text
+airbnb-mlops/
+├── notebooks/
+│   ├── 01_training.ipynb     # Загрузка данных, базовая модель и метрики
+│   └── 02_pipeline.ipynb     # Pipeline, сохранение и загрузка модели
+├── src/
+│   ├── data.py               # Загрузка и подготовка данных
+│   ├── pipeline.py           # Предобработка и модель
+│   └── train.py              # Обучение и сохранение модели
+├── api/
+│   └── app.py                # FastAPI: /health и /predict
+├── docker/
+│   ├── Dockerfile.train
+│   └── Dockerfile.api
+├── compose.yaml
+├── requirements.txt
+├── request.json              # Пример запроса к API
+├── .env.example
+└── README.md
 ```
 
-Контейнер загружает данные из S3, обучает sklearn Pipeline, вычисляет метрики и сохраняет модель в Docker volume.
-
-Для проверки:
-
-```bash
-docker compose ps -a
-docker compose run --rm --no-deps train ls -lh /models/model.pkl
-```
-
-
-## Запуск проекта
-
-### Требования
-
-- Docker и Docker Compose
-- Доступ к Yandex Object Storage
+## Запуск
 
 ### Настройка окружения
 
-Создать файл `.env` в корне проекта по образцу `.env.example`:
+Необходимы Docker с Docker Compose и ключи доступа к S3. В корне проекта создайте `.env` на основе `.env.example`:
 
-```env
+```bash
+cp .env.example .env
+```
+
+Заполните переменные своими ключами:
+
+```dotenv
 access_key=YOUR_ACCESS_KEY_ID
 secret_key=YOUR_SECRET_ACCESS_KEY
 ```
 
-Файл `.env` с реальными ключами не добавляется в Git.
+Файл `.env` содержит секреты и не должен попадать в Git.
 
-### Запуск Docker Compose
-
-Из корневой директории проекта выполнить:
+### Полный запуск: обучение и API
 
 ```bash
 docker compose up --build
 ```
 
-Docker Compose запускает два сервиса:
+Compose последовательно запускает два сервиса:
 
-1. `train` - загружает данные из S3, обучает sklearn Pipeline,
-   оценивает модель и сохраняет `model.pkl` в общий Docker volume.
-2. `api` - после успешного завершения обучения загружает
-   сохранённую модель и запускает FastAPI на порту 8000.
+1. `train` загружает данные из S3, обучает Pipeline, выводит метрики, сохраняет `/models/model.pkl` в именованный Docker volume и завершается с кодом `0`.
+2. `api` запускается после успешного завершения `train`, загружает модель из того же volume и принимает запросы на порту `8000`.
 
-Для остановки:
+Документация API: [http://localhost:8000/docs](http://localhost:8000/docs).
 
-```bash
-docker compose down
-```
-
-### Проверка API
-
-После запуска доступна документация:
-
-http://localhost:8000/docs
-
-Проверка работоспособности:
+Проверка сервиса:
 
 ```bash
 curl http://localhost:8000/health
 ```
 
-Ответ:
+Ответ: `{"status":"ok"}`.
 
-```json
-{"status": "ok"}
-```
-
-Прогноз стоимости аренды:
+Пример предсказания:
 
 ```bash
 curl -X POST http://localhost:8000/predict \
@@ -95,21 +107,35 @@ curl -X POST http://localhost:8000/predict \
   --data-binary @request.json
 ```
 
-Пример ответа:
+Пример ответа: `{"predicted_price_gbp":407.49}`. Конкретное значение зависит от переданных характеристик жилья и обученной модели.
 
-```json
-{"predicted_price_gbp": 407.49}
+Для остановки сервисов:
+
+```bash
+docker compose down
 ```
 
-Входной JSON содержит характеристики объявления: координаты, вместимость, количество комнат и кроватей,  минимальное число ночей, район и тип жилья.
+Именованный volume с моделью при этом сохраняется.
 
-### Локальное обучение
+### Только Docker Batch
 
-Для запуска обучения без Docker:
+```bash
+docker compose up --build train
+docker compose ps -a
+docker compose run --rm --no-deps train ls -lh /models/model.pkl
+```
+
+### Локальное обучение без Docker
+
+В активированном Python-окружении:
 
 ```bash
 python -m pip install -r requirements.txt
 python -m src.train
 ```
 
-Обученная модель сохраняется в `artifacts/model.pkl`.
+Локальная модель сохраняется в `artifacts/model.pkl`.
+
+## Безопасность
+
+Ключи S3 передаются контейнеру через переменные окружения, а `.env`, данные и обученные `.pkl`-файлы исключены из Git. `.dockerignore` исключает локальные секреты и артефакты из контекста сборки Docker.
