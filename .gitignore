@@ -1,0 +1,25 @@
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+
+# PyCharm and Jupyter
+.idea/
+.ipynb_checkpoints/
+
+# Secrets
+.env
+.env.*
+!.env.example
+secretkeys.py
+
+# Data and artifacts
+data/
+artifacts/
+outputs/
+*.pkl
+*.joblib
+
+# macOS
+.DS_Store
