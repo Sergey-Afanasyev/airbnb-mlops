@@ -28,11 +28,11 @@
 
 Сначала модель обучается на мартовском снимке и проверяется на июньском. Затем финальный Pipeline обучается на марте и июне и оценивается на сентябрьском тестовом снимке.
 
-| Метрика | Validation | Test |
-|---|---:|---:|
-| MAE, GBP | 93.20 | 82.92 |
+| Метрика   | Validation | Test |
+|-----------|---:|---:|
+| MAE, GBP  | 93.20 | 82.92 |
 | RMSE, GBP | 341.86 | 322.74 |
-| R² | 0.433 | 0.525 |
+| R2        | 0.433 | 0.525 |
 
 Обученный Pipeline сохраняется через `pickle` в `model.pkl` и загружается для предсказаний без повторного обучения.
 
@@ -40,24 +40,39 @@
 
 ```text
 airbnb-mlops/
+├── .github/workflows/
+│   └── tests.yml             # CI: pytest при push и pull_request
 ├── notebooks/
 │   ├── 01_training.ipynb     # Загрузка данных, базовая модель и метрики
-│   └── 02_pipeline.ipynb     # Pipeline, сохранение и загрузка модели
+│   ├── 02_pipeline.ipynb     # Pipeline, сохранение и загрузка модели
+│   └── 03_mlflow.ipynb       # Эксперименты и сравнение Random Forest
 ├── src/
 │   ├── data.py               # Загрузка и подготовка данных
 │   ├── pipeline.py           # Предобработка и модель
 │   └── train.py              # Обучение и сохранение модели
 ├── api/
 │   └── app.py                # FastAPI: /health и /predict
+├── tests/                    # Автоматические тесты pytest
+├── scripts/
+│   └── export_predictions.py # Генерация CSV с предсказаниями
+├── examples/
+│   ├── predictions_june.csv
+│   └── predictions_september.csv
 ├── docker/
 │   ├── Dockerfile.train
 │   └── Dockerfile.api
 ├── compose.yaml
+├── streamlit_app.py           # Локальный дашборд
 ├── requirements.txt
+├── requirements-dev.txt      # MLflow и зависимости локального анализа
+├── requirements-test.txt     # Зависимости pytest и CI
+├── requirements-streamlit.txt
 ├── request.json              # Пример запроса к API
 ├── .env.example
 └── README.md
 ```
+
+Служебные файлы `.mlflow/`, `.env` и `artifacts/model.pkl` создаются локально и не публикуются в репозитории.
 
 ## Запуск
 
@@ -140,6 +155,37 @@ python -m src.train
 
 Ключи S3 передаются контейнеру через переменные окружения, а `.env`, данные и обученные `.pkl`-файлы исключены из Git. `.dockerignore` исключает локальные секреты и артефакты из контекста сборки Docker.
 
+
+## MLflow - эксперименты
+
+В `notebooks/03_mlflow.ipynb` сравниваются две конфигурации `RandomForestRegressor`, встроенные в тот же `sklearn.Pipeline`. Параметры, метрики (MAE, RMSE, R2 на validation и test) и обученные Pipeline регистрируются в MLflow. Выбор конфигурации выполняется по validation MAE, а сентябрьская выборка используется для итоговой оценки.
+
+| Конфигурация | Деревьев | Максимальная глубина | Validation MAE, GBP | Test MAE, GBP | Test R2 |
+|---|---:|---:|---:|---:|--------:|
+| `rf-baseline` | 100 | 12 | 93.20 | 82.92 |   0.525 |
+| `rf-more-trees` | 150 | 16 | 90.29 | 77.73 |   0.532 |
+
+Установка дополнительных зависимостей:
+
+```bash
+python -m pip install -r requirements-dev.txt
+```
+
+Далее откройте `notebooks/03_mlflow.ipynb` и выполните ячейки последовательно. Для воспроизведения обучения потребуется настроенный `.env` с доступом к S3. Эксперименты сохраняются локально в `.mlflow/`; отдельный сервер MLflow не требуется. Таблица результатов также сохранена в выполненном ноутбуке.
+
+
+## Тестирование и CI
+
+Тесты на небольших искусственных данных проверяют загрузку S3 через mock, обработку данных, предсказания Pipeline, сохранение/загрузку модели и маршруты FastAPI. Для них не нужны S3-ключи, запущенный Docker или полное обучение.
+
+```bash
+python -m pip install -r requirements-test.txt
+python -m pytest -v
+```
+
+На локальной проверке все 12 тестов прошли успешно.
+
+Workflow `.github/workflows/tests.yml` автоматически устанавливает зависимости и запускает pytest в GitHub Actions при `push` и `pull_request` на Python 3.12. Статусы проверок доступны во вкладке Actions репозитория.
 
 ## Streamlit - анализ предсказаний
 
