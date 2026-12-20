@@ -23,3 +23,9 @@ outputs/
 
 # macOS
 .DS_Store
+
+# MLflow
+.mlflow/
+mlruns/
+mlartifacts/
+mlflow.db
